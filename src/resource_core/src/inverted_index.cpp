@@ -119,5 +119,14 @@ int InvertedIndex::GetWordCountInDocument(const std::string& word, int docId) co
     }
     return docIt->second;
 }
+const Document* InvertedIndex::GetDocument(int docId) const
+{
+    auto it = documents_.find(docId);
+    if (it != documents_.end())
+    {
+        return &it->second;
+    }
+    return nullptr;
+}
 } // namespace lab5::resource
 //
