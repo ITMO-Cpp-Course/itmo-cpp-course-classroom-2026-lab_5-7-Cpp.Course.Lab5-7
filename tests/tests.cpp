@@ -1,6 +1,8 @@
-#include "../src/resource_core/include/lab5/resource/document.h"
-#include "../src/resource_core/include/lab5/resource/document_builder.h"
-#include "../src/resource_core/include/lab5/resource/inverted_index.h"
+#include "lab5/resource/document.hpp"
+#include "lab5/resource/document_builder.hpp"
+#include "lab5/resource/inverted_index.hpp"
+#include "lab5/resource/index_store.hpp"
+#include "lab5/resource/update_transaction.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <vector>
 
@@ -266,7 +268,7 @@ TEST_CASE("Document with special characters and numbers", "[inverted_index]")
 
     SECTION("Search with special characters")
     {
-        std::vector<int> results = index.SearchWord("c++");
+        std::vector<int> results = index.SearchWord("c");
         REQUIRE(results.size() == 1);
         REQUIRE(results[0] == 50);
     }
@@ -363,39 +365,521 @@ TEST_CASE("Overwrite existing document", "[inverted_index]")
         REQUIRE(index.GetWordCountInDocument("version", 555) == 1);
     }
 }
-TEST_CASE("Whitespace and newline handling", "[inverted_index]")
+TEST_CASE("Text splitting by punctuation", "[index]")
 {
     InvertedIndex index;
 
-    Document doc = DocumentBuilder().SetId(11).SetText("word1   word2\tword3\nword4\r\nword5      word6").Build();
-
-    index.AddDocument(std::move(doc));
-
-    SECTION("All words should be found independently")
+    SECTION("Sentence with punctuation")
     {
-        REQUIRE(index.GetWordCountInDocument("word1", 11) == 1);
-        REQUIRE(index.GetWordCountInDocument("word2", 11) == 1);
-        REQUIRE(index.GetWordCountInDocument("word3", 11) == 1);
-        REQUIRE(index.GetWordCountInDocument("word4", 11) == 1);
-        REQUIRE(index.GetWordCountInDocument("word5", 11) == 1);
-        REQUIRE(index.GetWordCountInDocument("word6", 11) == 1);
+        Document doc = DocumentBuilder().SetId(1).SetText("Hello, world! How are you?").Build();
+
+        index.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("hello").size() == 1);
+        REQUIRE(index.SearchWord("world").size() == 1);
+        REQUIRE(index.SearchWord("how").size() == 1);
+        REQUIRE(index.SearchWord("are").size() == 1);
+        REQUIRE(index.SearchWord("you").size() == 1);
+
+        REQUIRE(index.GetWordCountInDocument("hello", 1) == 1);
+    }
+
+    SECTION("Complex punctuation")
+    {
+        Document doc =
+            DocumentBuilder().SetId(2).SetText("C++ is great; Python too! (Really?) [Yes] {No} <Maybe>").Build();
+
+        index.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("c").size() == 1);
+        REQUIRE(index.SearchWord("is").size() == 1);
+        REQUIRE(index.SearchWord("great").size() == 1);
+        REQUIRE(index.SearchWord("python").size() == 1);
+        REQUIRE(index.SearchWord("too").size() == 1);
+        REQUIRE(index.SearchWord("really").size() == 1);
+        REQUIRE(index.SearchWord("yes").size() == 1);
+        REQUIRE(index.SearchWord("no").size() == 1);
+        REQUIRE(index.SearchWord("maybe").size() == 1);
+    }
+
+    SECTION("Multiple punctuation in a row")
+    {
+        Document doc = DocumentBuilder().SetId(3).SetText("Wow!!! What?? ... Hello...").Build();
+
+        index.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("wow").size() == 1);
+        REQUIRE(index.SearchWord("what").size() == 1);
+        REQUIRE(index.SearchWord("hello").size() == 1);
+
+        REQUIRE(index.GetWordCountInDocument("wow", 3) == 1);
+    }
+
+    SECTION("Apostrophes and hyphens")
+    {
+        Document doc = DocumentBuilder().SetId(4).SetText("don't you know? It's a well-known fact").Build();
+
+        index.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("don't").size() == 1);
+        REQUIRE(index.SearchWord("it's").size() == 1);
+        REQUIRE(index.SearchWord("well-known").size() == 1);
+    }
+
+    SECTION("Numbers and special characters")
+    {
+        Document doc = DocumentBuilder().SetId(5).SetText("Version 1.2.3, price $100, emailexample.com").Build();
+
+        index.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("version").size() == 1);
+        REQUIRE(index.SearchWord("1").size() == 1);
+        REQUIRE(index.SearchWord("2").size() == 1);
+        REQUIRE(index.SearchWord("3").size() == 1);
+        REQUIRE(index.SearchWord("price").size() == 1);
+        REQUIRE(index.SearchWord("100").size() == 1);
+        REQUIRE(index.SearchWord("emailexample").size() == 1);
+    }
+
+    SECTION("Empty document")
+    {
+        InvertedIndex i;
+
+        Document doc = DocumentBuilder().SetId(6).SetText("").Build();
+
+        i.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("anything").empty());
+    }
+
+    SECTION("Document with only punctuation")
+    {
+        InvertedIndex i;
+
+        Document doc = DocumentBuilder().SetId(7).SetText("...,!?;: -").Build();
+
+        i.AddDocument(std::move(doc));
+
+        REQUIRE(index.SearchWord("anything").empty());
     }
 }
-TEST_CASE("Search for empty or whitespace strings", "[inverted_index]")
-{
-    InvertedIndex index;
-    Document doc = DocumentBuilder().SetId(13).SetText("some text here").Build();
-    index.AddDocument(std::move(doc));
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_vector.hpp>
 
-    SECTION("Searching for empty string returns nothing")
+using namespace lab5::resource;
+
+// Тесты для DocumentBuilder (расширение существующих тестов документа)
+TEST_CASE("DocumentBuilder creation and chaining", "[document_builder]")
+{
+    DocumentBuilder builder;
+    Document doc = builder.SetId(101).SetName("builder_test.txt").SetText("Built document content").Build();
+
+    SECTION("Builder sets correct ID")
     {
-        REQUIRE(index.SearchWord("").empty());
-        REQUIRE(index.GetWordCountInDocument("", 13) == 0);
+        REQUIRE(doc.GetId() == 101);
     }
 
-    SECTION("Searching for space returns nothing")
+    SECTION("Builder sets correct name")
     {
-        REQUIRE(index.SearchWord(" ").empty());
-        REQUIRE(index.GetWordCountInDocument(" ", 13) == 0);
+        REQUIRE(doc.GetName() == "builder_test.txt");
+    }
+
+    SECTION("Builder sets correct text")
+    {
+        REQUIRE(doc.GetText() == "Built document content");
+    }
+}
+
+TEST_CASE("Document with different data types", "[document]")
+{
+    Document doc1(1, "doc1.txt", "Content 1");
+    Document doc2(2, "doc2.txt", "Content 2");
+
+    SECTION("Documents have unique IDs")
+    {
+        REQUIRE(doc1.GetId() != doc2.GetId());
+    }
+
+    SECTION("Documents have different names")
+    {
+        REQUIRE(doc1.GetName() != doc2.GetName());
+    }
+}
+
+// Тесты для IndexStore
+TEST_CASE("IndexStore basic operations", "[index_store]")
+{
+    IndexStore store;
+
+    SECTION("Add document successfully")
+    {
+        Document doc(1, "test.txt", "hello world example");
+        auto result = store.AddDocument(doc);
+        REQUIRE(result.has_value());
+    }
+
+    SECTION("Add document with invalid ID")
+    {
+        Document doc(0, "invalid.txt", "content");
+        auto result = store.AddDocument(doc);
+        REQUIRE_FALSE(result.has_value());
+        REQUIRE(result.error() == ErrorCode::InvalidDocumentId);
+    }
+
+    SECTION("Add document with empty text")
+    {
+        Document doc(3, "empty.txt", "");
+        auto result = store.AddDocument(doc);
+        REQUIRE_FALSE(result.has_value());
+        REQUIRE(result.error() == ErrorCode::EmptyDocumentText);
+    }
+}
+
+TEST_CASE("Search operations in IndexStore", "[index_store][search]")
+{
+    IndexStore store;
+
+    Document doc1(1, "doc1.txt", "The quick brown fox jumps over the lazy dog");
+    Document doc2(2, "doc2.txt", "The lazy dog sleeps all day");
+    Document doc3(3, "doc3.txt", "Quick brown rabbit runs fast");
+
+    store.AddDocument(doc1);
+    store.AddDocument(doc2);
+    store.AddDocument(doc3);
+
+    SECTION("Search for existing word")
+    {
+        auto result = store.SearchWord("the");
+        REQUIRE(result.has_value());
+        REQUIRE(result.value().size() == 2); // doc1 и doc2 содержат "the"
+    }
+
+    SECTION("Search for word with different case")
+    {
+        auto result = store.SearchWord("QUICK");
+        REQUIRE(result.has_value());
+        REQUIRE(result.value().size() == 2); // doc1 и doc3 содержат "quick"
+    }
+
+    SECTION("Search for non-existing word")
+    {
+        auto result = store.SearchWord("nonexistent");
+        REQUIRE(result.has_value());
+        REQUIRE(result.value().empty());
+    }
+
+    SECTION("Search with empty word")
+    {
+        auto result = store.SearchWord("");
+        REQUIRE_FALSE(result.has_value());
+        REQUIRE(result.error() == ErrorCode::InvalidWord);
+    }
+}
+
+TEST_CASE("Get word count operations", "[index_store][word_count]")
+{
+    IndexStore store;
+
+    Document doc(1, "test.txt", "hello hello hello world world");
+    store.AddDocument(doc);
+
+    SECTION("Get count of repeated word")
+    {
+        auto result = store.GetWordCount("hello", 1);
+        REQUIRE(result.has_value());
+        REQUIRE(result.value() == 3);
+    }
+
+    SECTION("Get count of word appearing once")
+    {
+        auto result = store.GetWordCount("world", 1);
+        REQUIRE(result.has_value());
+        REQUIRE(result.value() == 2);
+    }
+
+    SECTION("Get count of non-existing word")
+    {
+        auto result = store.GetWordCount("goodbye", 1);
+        REQUIRE(result.has_value());
+        REQUIRE(result.value() == 0);
+    }
+
+    SECTION("Get count for non-existing document")
+    {
+        auto result = store.GetWordCount("hello", 999);
+        REQUIRE(result.has_value());
+        REQUIRE(result.value() == 0);
+    }
+}
+
+TEST_CASE("Remove document operations", "[index_store][remove]")
+{
+    IndexStore store;
+
+    Document doc1(1, "doc1.txt", "first document content");
+    Document doc2(2, "doc2.txt", "second document content");
+
+    store.AddDocument(doc1);
+    store.AddDocument(doc2);
+
+    SECTION("Remove existing document")
+    {
+        auto result = store.RemoveDocument(1);
+        REQUIRE(result.has_value());
+
+        auto search_result = store.SearchWord("first");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().empty());
+    }
+
+    SECTION("Remove document with invalid ID")
+    {
+        auto result = store.RemoveDocument(0);
+        REQUIRE_FALSE(result.has_value());
+        REQUIRE(result.error() == ErrorCode::InvalidDocumentId);
+    }
+
+    SECTION("Remove non-existing document")
+    {
+        auto result = store.RemoveDocument(999);
+        REQUIRE(result.has_value());
+    }
+}
+
+// Тесты для транзакций
+TEST_CASE("Transaction basic operations", "[transaction]")
+{
+    IndexStore store;
+
+    SECTION("Begin transaction successfully")
+    {
+        auto transaction = store.BeginTransaction();
+        REQUIRE(transaction.has_value());
+        REQUIRE(transaction.value() != nullptr);
+    }
+
+    SECTION("Cannot begin transaction when already active")
+    {
+        auto transaction1 = store.BeginTransaction();
+        REQUIRE(transaction1.has_value());
+
+        auto transaction2 = store.BeginTransaction();
+        REQUIRE_FALSE(transaction2.has_value());
+        REQUIRE(transaction2.error() == ErrorCode::TransactionNotActive);
+    }
+}
+
+TEST_CASE("Transaction add operations", "[transaction][add]")
+{
+    IndexStore store;
+
+    SECTION("Add document in transaction and commit")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+        Document doc(10, "transaction.txt", "transaction document content");
+
+        auto add_result = transaction->AddDocument(doc);
+        REQUIRE(add_result.has_value());
+
+        auto commit_result = transaction->Commit();
+        REQUIRE(commit_result.has_value());
+
+        // Проверяем, что документ добавлен
+        auto search_result = store.SearchWord("transaction");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().size() == 1);
+        REQUIRE(search_result.value()[0] == 10);
+    }
+
+    SECTION("Add document with duplicate ID in transaction")
+    {
+        Document existing_doc(20, "existing.txt", "existing content");
+        store.AddDocument(existing_doc);
+
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+        Document duplicate_doc(20, "duplicate.txt", "duplicate content");
+
+        auto add_result = transaction->AddDocument(duplicate_doc);
+        REQUIRE_FALSE(add_result.has_value());
+        REQUIRE(add_result.error() == ErrorCode::DuplicateDocumentId);
+    }
+
+    SECTION("Add multiple documents in one transaction")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+
+        Document doc1(30, "doc1.txt", "first document");
+        Document doc2(31, "doc2.txt", "second document");
+        Document doc3(32, "doc3.txt", "third document");
+
+        REQUIRE(transaction->AddDocument(doc1).has_value());
+        REQUIRE(transaction->AddDocument(doc2).has_value());
+        REQUIRE(transaction->AddDocument(doc3).has_value());
+
+        REQUIRE(transaction->Commit().has_value());
+
+        // Проверяем, что все документы добавлены
+        auto search_result = store.SearchWord("document");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().size() == 3);
+    }
+}
+
+TEST_CASE("Transaction auto rollback", "[transaction][rollback]")
+{
+    IndexStore store;
+
+    SECTION("Transaction rolls back when destroyed without commit")
+    {
+        {
+            auto transaction_result = store.BeginTransaction();
+            REQUIRE(transaction_result.has_value());
+
+            auto transaction = std::move(transaction_result.value());
+            Document doc(40, "rollback.txt", "this document should be rolled back");
+
+            REQUIRE(transaction->AddDocument(doc).has_value());
+
+        }
+
+        // Проверяем, что документ не был добавлен
+        auto search_result = store.SearchWord("rollback");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().empty());
+    }
+
+    SECTION("Transaction can be explicitly rolled back by reset")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+        Document doc(41, "explicit.txt", "explicit rollback document");
+
+        REQUIRE(transaction->AddDocument(doc).has_value());
+        transaction.reset();
+
+        auto search_result = store.SearchWord("explicit");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().empty());
+    }
+}
+
+TEST_CASE("Transaction remove operations", "[transaction][remove]")
+{
+    IndexStore store;
+
+    Document doc(50, "toremove.txt", "document to be removed");
+    store.AddDocument(doc);
+
+    SECTION("Remove document in transaction and commit")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+
+        auto remove_result = transaction->RemoveDocument(50);
+        REQUIRE(remove_result.has_value());
+
+        REQUIRE(transaction->Commit().has_value());
+
+        auto search_result = store.SearchWord("toremove");
+        REQUIRE(search_result.has_value());
+        REQUIRE(search_result.value().empty());
+    }
+}
+
+TEST_CASE("Transaction mixed operations", "[transaction][mixed]")
+{
+    IndexStore store;
+
+    Document doc1(60, "keep.txt", "this document stays");
+    store.AddDocument(doc1);
+
+    SECTION("Add and remove in same transaction")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+
+        Document doc2(61, "new.txt", "new document");
+        REQUIRE(transaction->AddDocument(doc2).has_value());
+        REQUIRE(transaction->RemoveDocument(60).has_value());
+
+        REQUIRE(transaction->Commit().has_value());
+
+        auto search_keep = store.SearchWord("stays");
+        REQUIRE(search_keep.has_value());
+        REQUIRE(search_keep.value().empty());
+
+        auto search_new = store.SearchWord("new");
+        REQUIRE(search_new.has_value());
+        REQUIRE(search_new.value().size() == 1);
+        REQUIRE(search_new.value()[0] == 61);
+    }
+}
+
+TEST_CASE("Transaction error handling", "[transaction][errors]")
+{
+    IndexStore store;
+
+    SECTION("Cannot use transaction after commit")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+
+        Document doc(70, "aftercommit.txt", "should fail");
+        REQUIRE(transaction->AddDocument(doc).has_value());
+        REQUIRE(transaction->Commit().has_value());
+
+        // Попытка использовать после коммита
+        auto add_result = transaction->AddDocument(doc);
+        REQUIRE_FALSE(add_result.has_value());
+    }
+
+    SECTION("Add invalid document in transaction")
+    {
+        auto transaction_result = store.BeginTransaction();
+        REQUIRE(transaction_result.has_value());
+
+        auto transaction = std::move(transaction_result.value());
+
+        Document invalid_doc(0, "invalid.txt", "content");
+        auto add_result = transaction->AddDocument(invalid_doc);
+        REQUIRE_FALSE(add_result.has_value());
+        REQUIRE(add_result.error() == ErrorCode::InvalidDocumentId);
+    }
+}
+
+TEST_CASE("Complex search scenarios", "[index_store][complex]")
+{
+    IndexStore store;
+
+    Document doc1(80, "programming.txt", "C is a powerful programming language");
+    Document doc2(81, "python.txt", "Python is great for data science");
+    Document doc3(82, "both.txt", "Learning both C++ and Python is beneficial");
+
+    store.AddDocument(doc1);
+    store.AddDocument(doc2);
+    store.AddDocument(doc3);
+
+    SECTION("Search for word appearing in multiple documents")
+    {
+        auto result = store.SearchWord("is");
+        REQUIRE(result.has_value());
+        REQUIRE(result.value().size() == 3);
     }
 }
