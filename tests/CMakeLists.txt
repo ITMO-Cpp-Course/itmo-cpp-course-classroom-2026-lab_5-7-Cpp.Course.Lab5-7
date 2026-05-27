@@ -11,9 +11,22 @@ add_executable(resource_tests
         tests.cpp
 )
 
-target_link_libraries(resource_tests PRIVATE resource_core project_warnings Catch2::Catch2WithMain)
+
+target_link_libraries(resource_tests PRIVATE
+        resource_core
+        project_warnings
+        Catch2::Catch2WithMain
+)
+
+
 if (TARGET project_sanitizers)
-        target_link_libraries(resource_tests PRIVATE project_sanitizers)
+    target_link_libraries(resource_tests PRIVATE project_sanitizers)
 endif ()
 
+
 add_test(NAME resource_tests COMMAND resource_tests)
+
+
+target_include_directories(resource_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/resource_core/include
+)
